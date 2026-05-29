@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+  <meta name="apple-mobile-web-app-title" content="Hero Board"/>
+  <title>Hero Board 🏆</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.10.3/Recharts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+    body{background:#f8f4ff;font-family:'Nunito',sans-serif;overscroll-behavior:none;}
+    @keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(-14px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}
+    @keyframes confettiDrop{0%{opacity:1;transform:translateY(0) rotate(0deg);}100%{opacity:0;transform:translateY(200px) rotate(360deg);}}
+    @keyframes shake{0%,100%{transform:translateX(0);}20%,60%{transform:translateX(-8px);}40%,80%{transform:translateX(8px);}}
+    @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
+    @keyframes spin{to{transform:rotate(360deg);}}
+    .tbtn{transition:all .2s;cursor:pointer;border:none;outline:none;}
+    .tbtn:active{opacity:.75;transform:scale(.97);}
+    .taskrow{transition:all .18s;cursor:pointer;border:none;outline:none;}
+    .taskrow:active:not(:disabled){transform:scale(.98);}
+    .rcard{transition:all .18s;cursor:pointer;}
+    .rcard:active{transform:scale(.97);}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } = Recharts;
+const { createClient } = supabase;
+
+// ── Supabase ──────────────────────────────────────────────────────────────
+const SUPABASE_URL = "https://ngqibgqvusocbbsgnxxq.supabase.co";
+const SUPABASE_KEY = "sb_publishable_cJItsGoRAD0q3d8KetO4TQ_FWvKP7tM";
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ── Constants ─────────────────────────────────────────────────────────────
+const PARENT_PIN = "1234"; // ← change this
+
+const BOYS = [
+  { id: "boy1", name: "Joshua", age: 10, color: "#FF6B35", accent: "#FFE0D0", emoji: "🐉" },
+  { id: "boy2", name: "Joseph", age:  7, color: "#2EC4B6", accent: "#D0F5F3", emoji: "🦁" },
+];
+
+const TASKS = [
+  { id: "pack_toys",   label: "Pack Toys",   icon: "🧸", points:  8, penalty:  5, desc: "Put all toys back in place" },
+  { id: "pack_books",  label: "Pack Books",  icon: "📖", points:  8, penalty:  5, desc: "Return books to the shelf" },
+  { id: "clear_table", label: "Clear Table", icon: "🍽️", points:  8, penalty:  5, desc: "Clear and wipe the table" },
+  { id: "homework",    label: "Homework",    icon: "📚", points: 15, penalty: 10, desc: "Complete homework & reading" },
+  { id: "exercise",    label: "Exercise",    icon: "⚽", points: 10, penalty:  5, desc: "Sports, outdoor play, exercise" },
+  { id: "kindness",    label: "Kindness",    icon: "💛", points: 10, penalty:  5, desc: "Good behavior & being kind" },
+  { id: "nofighting",  label: "No Fighting", icon: "🤝", points: 20, penalty: 15, desc: "Getting along with each other" },
+];
+
+const REWARDS = [
+  { id: "r1", label: "Dessert of choice",   icon: "🍦", cost:  30, note: "~½ day" },
+  { id: "r2", label: "Stay up 30 min late", icon: "🌙", cost:  40, note: "~½ day" },
+  { id: "r3", label: "30 min gaming",       icon: "🎮", cost:  79, note: "1 full day" },
+  { id: "r4", label: "1 hr extra screen",   icon: "📱", cost: 237, note: "3 full days" },
+  { id: "r5", label: "$2 cash",             icon: "💵", cost: 553, note: "1 full week" },
+  { id: "r6", label: "Trip to Time Zone",   icon: "🕹️", cost: 800, note: "~2 weeks" },
+];
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function getToday() { return new Date().toDateString(); }
+function fmtDate(d) { const dt=new Date(d); return `${dt.getDate()}/${dt.getMonth()+1}`; }
+function fmtDateTime(d) {
+  const dt=new Date(d);
+  return `${dt.getDate()}/${dt.getMonth()+1} ${dt.getHours()}:${String(dt.getMinutes()).padStart(2,"0")}`;
+}
+
+// ── Components ────────────────────────────────────────────────────────────
+function Toast({ msg, onDone }) {
+  useEffect(()=>{ const t=setTimeout(onDone,2400); return()=>clearTimeout(t); },[]);
+  return (
+    <div style={{position:"fixed",top:24,left:"50%",transform:"translateX(-50%)",
+      background:"#1a1a2e",color:"#fff",padding:"13px 26px",borderRadius:40,
+      fontFamily:"'Fredoka One',cursive",fontSize:16,zIndex:9999,
+      boxShadow:"0 8px 32px rgba(0,0,0,.25)",animation:"toastIn .35s cubic-bezier(.4,0,.2,1)",
+      whiteSpace:"nowrap"}}>
+      {msg}
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"60vh",gap:16}}>
+      <div style={{width:44,height:44,border:"4px solid #eee",borderTop:"4px solid #FF6B35",borderRadius:"50%",animation:"spin .8s linear infinite"}}/>
+      <div style={{fontFamily:"'Fredoka One',cursive",fontSize:16,color:"#aaa"}}>Loading Hero Board…</div>
+    </div>
+  );
+}
+
+function PinModal({ onSuccess, onCancel }) {
+  const [pin,setPin]=useState("");
+  const [shake,setShake]=useState(false);
+  function tryPin(d){
+    const next=pin+d; setPin(next);
+    if(next.length===4){
+      if(next===PARENT_PIN) onSuccess();
+      else{setShake(true);setTimeout(()=>{setPin("");setShake(false);},600);}
+    }
+  }
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.6)",zIndex:8000,display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <div style={{background:"#fff",borderRadius:24,padding:"32px 28px",textAlign:"center",width:280,
+        boxShadow:"0 16px 48px rgba(0,0,0,.22)",animation:shake?"shake .5s":"none"}}>
+        <div style={{fontSize:32}}>🔐</div>
+        <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,marginTop:8,color:"#1a1a2e"}}>Parent Login</div>
+        <div style={{fontSize:12,color:"#999",marginTop:4}}>Enter your 4-digit PIN</div>
+        <div style={{display:"flex",gap:10,justifyContent:"center",margin:"20px 0 16px"}}>
+          {[0,1,2,3].map(i=>(
+            <div key={i} style={{width:13,height:13,borderRadius:"50%",background:i<pin.length?"#1a1a2e":"#e0e0e0",transition:"background .15s"}}/>
+          ))}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10}}>
+          {[1,2,3,4,5,6,7,8,9,"",0,"⌫"].map((d,i)=>(
+            <button key={i} onClick={()=>{if(d==="⌫")setPin(p=>p.slice(0,-1));else if(d!=="")tryPin(String(d));}}
+              style={{padding:"14px 0",borderRadius:12,border:"none",
+                background:d==="⌫"?"#fff0f0":d===""?"transparent":"#f5f5f5",
+                fontFamily:"'Fredoka One',cursive",fontSize:20,cursor:d===""?"default":"pointer",
+                color:d==="⌫"?"#e74c3c":"#1a1a2e"}}>{d}</button>
+          ))}
+        </div>
+        <button onClick={onCancel} style={{marginTop:16,background:"none",border:"none",color:"#aaa",fontSize:14,cursor:"pointer"}}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Swipe Row (History) ───────────────────────────────────────────────────
+function SwipeRow({ txn, boyInfo, parentUnlocked, onUndo }) {
+  const [swiped,setSwiped]=useState(false);
+  const [startX,setStartX]=useState(null);
+  const [confirming,setConfirming]=useState(false);
+
+  function typeStyle(type){
+    if(type==="earn")    return{color:"#27ae60",bg:"#e8fff5"};
+    if(type==="penalty") return{color:"#e74c3c",bg:"#fff0f0"};
+    if(type==="redeem")  return{color:"#8e44ad",bg:"#f5eeff"};
+    return{color:"#888",bg:"#f5f5f5"};
+  }
+  function typeLabel(type){
+    if(type==="earn")    return "✅ Earned";
+    if(type==="penalty") return "⚠️ Penalty";
+    if(type==="redeem")  return "🎁 Redeem";
+    return type;
+  }
+  const ts=typeStyle(txn.type);
+  return (
+    <div style={{position:"relative",marginBottom:8,borderRadius:16,overflow:"hidden"}}>
+      <div style={{position:"absolute",inset:0,background:"#ff4757",display:"flex",alignItems:"center",justifyContent:"flex-end",paddingRight:16,borderRadius:16}}>
+        <div style={{color:"#fff",fontFamily:"'Fredoka One',cursive",fontSize:13,textAlign:"center"}}>
+          <div style={{fontSize:20}}>↩️</div><div>Undo</div>
+        </div>
+      </div>
+      <div
+        onTouchStart={parentUnlocked?e=>setStartX(e.touches[0].clientX):undefined}
+        onTouchEnd={parentUnlocked?e=>{
+          if(startX===null)return;
+          const dx=startX-e.changedTouches[0].clientX;
+          if(dx>48)setSwiped(true); else if(dx<-20)setSwiped(false);
+          setStartX(null);
+        }:undefined}
+        style={{display:"flex",alignItems:"center",gap:12,background:"#fff",borderRadius:16,padding:"12px 14px",
+          boxShadow:"0 2px 10px rgba(0,0,0,.06)",border:`1.5px solid ${ts.bg}`,
+          transform:swiped?"translateX(-72px)":"translateX(0)",
+          transition:"transform .25s cubic-bezier(.4,0,.2,1)",position:"relative",zIndex:1}}>
+        <div style={{width:36,height:36,borderRadius:10,background:boyInfo.color+"22",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>{boyInfo.emoji}</div>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontWeight:800,fontSize:13,color:"#1a1a2e",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{txn.label}</div>
+          <div style={{display:"flex",gap:8,marginTop:2,alignItems:"center"}}>
+            <span style={{fontSize:10,background:ts.bg,color:ts.color,borderRadius:6,padding:"2px 7px",fontWeight:700}}>{typeLabel(txn.type)}</span>
+            <span style={{fontSize:10,color:"#bbb"}}>{fmtDateTime(txn.ts)}</span>
+          </div>
+        </div>
+        <div style={{textAlign:"right",flexShrink:0}}>
+          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:15,color:txn.delta>0?"#27ae60":"#e74c3c"}}>{txn.delta>0?"+":""}{txn.delta}</div>
+          <div style={{fontSize:10,color:"#bbb"}}>bal: {txn.balance_after}</div>
+        </div>
+        {parentUnlocked && !swiped && (
+          <button onClick={()=>setConfirming(true)}
+            style={{background:"#fff0f0",border:"1.5px solid #ffcccc",borderRadius:10,padding:"6px 10px",cursor:"pointer",flexShrink:0,fontFamily:"'Fredoka One',cursive",fontSize:12,color:"#e74c3c"}}>↩️</button>
+        )}
+        {swiped && parentUnlocked && (
+          <button onClick={()=>setConfirming(true)}
+            style={{background:"#ff4757",border:"none",borderRadius:10,padding:"6px 12px",cursor:"pointer",flexShrink:0,fontFamily:"'Fredoka One',cursive",fontSize:12,color:"#fff"}}>Undo?</button>
+        )}
+      </div>
+      {confirming && (
+        <div style={{position:"absolute",inset:0,background:"rgba(255,71,87,.96)",borderRadius:16,display:"flex",alignItems:"center",justifyContent:"center",gap:12,zIndex:10,animation:"fadeIn .15s"}}>
+          <div style={{color:"#fff",fontSize:13,fontWeight:800,flex:1,paddingLeft:16}}>Undo this?</div>
+          <button onClick={()=>{onUndo(txn);setConfirming(false);setSwiped(false);}}
+            style={{background:"#fff",border:"none",borderRadius:10,padding:"8px 16px",cursor:"pointer",fontFamily:"'Fredoka One',cursive",fontSize:13,color:"#ff4757"}}>Yes ↩️</button>
+          <button onClick={()=>{setConfirming(false);setSwiped(false);}}
+            style={{background:"rgba(255,255,255,.2)",border:"none",borderRadius:10,padding:"8px 14px",cursor:"pointer",fontFamily:"'Fredoka One',cursive",fontSize:13,color:"#fff",marginRight:10}}>No</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── History Tab ───────────────────────────────────────────────────────────
+function HistoryTab({ txns, parentUnlocked, onUndo }) {
+  const [filterBoy,setFilterBoy]=useState("all");
+  const shown=filterBoy==="all"?txns:txns.filter(t=>t.boy_id===filterBoy);
+  return (
+    <div style={{padding:"0 16px 48px",maxWidth:520,margin:"0 auto"}}>
+      <div style={{display:"flex",gap:8,marginBottom:16}}>
+        {[["all","All"],["boy1","🐉 Joshua"],["boy2","🦁 Joseph"]].map(([v,label])=>(
+          <button key={v} onClick={()=>setFilterBoy(v)}
+            style={{flex:1,padding:"8px 0",borderRadius:10,border:"none",cursor:"pointer",
+              fontFamily:"'Fredoka One',cursive",fontSize:13,
+              background:filterBoy===v?(v==="boy1"?"#FF6B35":v==="boy2"?"#2EC4B6":"#1a1a2e"):"#f0f0f0",
+              color:filterBoy===v?"#fff":"#666",transition:"all .18s"}}>{label}</button>
+        ))}
+      </div>
+      {parentUnlocked && shown.length>0 && (
+        <div style={{background:"#f0fff4",border:"1.5px dashed #27ae60",borderRadius:12,padding:"8px 14px",fontSize:12,color:"#27ae60",marginBottom:12,textAlign:"center"}}>
+          Tap ↩️ on any row — or swipe left — to undo
+        </div>
+      )}
+      {!parentUnlocked && shown.length>0 && (
+        <div style={{background:"#f5f5f5",border:"1.5px dashed #ddd",borderRadius:12,padding:"8px 14px",fontSize:12,color:"#aaa",marginBottom:12,textAlign:"center"}}>
+          🔐 Log in as parent to undo transactions
+        </div>
+      )}
+      {shown.length===0
+        ? <div style={{textAlign:"center",padding:"48px 0",color:"#ccc",fontSize:14}}>No transactions yet</div>
+        : shown.map(txn=>{
+            const boyInfo=BOYS.find(b=>b.id===txn.boy_id);
+            return <SwipeRow key={txn.id} txn={txn} boyInfo={boyInfo} parentUnlocked={parentUnlocked} onUndo={onUndo}/>;
+          })
+      }
+    </div>
+  );
+}
+
+// ── Analytics Tab ─────────────────────────────────────────────────────────
+function AnalyticsTab({ boyState, txns }) {
+  const [selected,setSelected]=useState("both");
+
+  const allDates=[...new Set(txns.map(t=>new Date(t.ts).toDateString()))].sort((a,b)=>new Date(a)-new Date(b));
+
+  // Build daily balance from txns
+  const dailyData=allDates.map(date=>{
+    const dayTxns=txns.filter(t=>new Date(t.ts).toDateString()===date);
+    const j1Last=dayTxns.filter(t=>t.boy_id==="boy1").slice(-1)[0];
+    const j2Last=dayTxns.filter(t=>t.boy_id==="boy2").slice(-1)[0];
+    return{date:fmtDate(date),"Joshua":j1Last?j1Last.balance_after:null,"Joseph":j2Last?j2Last.balance_after:null};
+  });
+
+  const lines=selected==="both"?[["Joshua","#FF6B35"],["Joseph","#2EC4B6"]]:selected==="boy1"?[["Joshua","#FF6B35"]]:[["Joseph","#2EC4B6"]];
+
+  const summary=BOYS.map(b=>({
+    ...b,
+    currentPts: boyState[b.id]?.points||0,
+    totalEarned:   txns.filter(t=>t.boy_id===b.id&&t.type==="earn").reduce((s,t)=>s+t.delta,0),
+    totalPenalty:  Math.abs(txns.filter(t=>t.boy_id===b.id&&t.type==="penalty").reduce((s,t)=>s+t.delta,0)),
+    totalRedeemed: Math.abs(txns.filter(t=>t.boy_id===b.id&&t.type==="redeem").reduce((s,t)=>s+t.delta,0)),
+  }));
+
+  // Daily table
+  const tableRows=[...allDates].reverse().slice(0,14).map(date=>{
+    const dayTxns=txns.filter(t=>new Date(t.ts).toDateString()===date);
+    const getDay=(boyId)=>{
+      const bt=dayTxns.filter(t=>t.boy_id===boyId);
+      return{
+        earned: bt.filter(t=>t.type==="earn").reduce((s,t)=>s+t.delta,0),
+        penalty: Math.abs(bt.filter(t=>t.type==="penalty").reduce((s,t)=>s+t.delta,0)),
+        redeemed: Math.abs(bt.filter(t=>t.type==="redeem").reduce((s,t)=>s+t.delta,0)),
+        balance: bt.length?bt[bt.length-1].balance_after:"-",
+      };
+    };
+    return{date,j1:getDay("boy1"),j2:getDay("boy2")};
+  });
+
+  return (
+    <div style={{padding:"0 16px 48px",maxWidth:520,margin:"0 auto"}}>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:20}}>
+        {summary.map(b=>(
+          <div key={b.id} style={{background:"#fff",borderRadius:18,padding:"16px 14px",border:`2px solid ${b.color}33`,boxShadow:"0 2px 12px rgba(0,0,0,.06)"}}>
+            <div style={{fontSize:22}}>{b.emoji}</div>
+            <div style={{fontFamily:"'Fredoka One',cursive",fontSize:17,color:b.color,marginTop:2}}>{b.name}</div>
+            <div style={{fontSize:11,color:"#aaa",marginTop:6}}>Balance</div>
+            <div style={{fontFamily:"'Fredoka One',cursive",fontSize:26,color:"#1a1a2e"}}>{b.currentPts} pts</div>
+            <div style={{marginTop:8,display:"flex",flexDirection:"column",gap:4}}>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}><span style={{color:"#27ae60"}}>✅ Earned</span><span style={{fontWeight:800,color:"#27ae60"}}>+{b.totalEarned}</span></div>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}><span style={{color:"#e74c3c"}}>⚠️ Penalties</span><span style={{fontWeight:800,color:"#e74c3c"}}>-{b.totalPenalty}</span></div>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}><span style={{color:"#8e44ad"}}>🎁 Redeemed</span><span style={{fontWeight:800,color:"#8e44ad"}}>-{b.totalRedeemed}</span></div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{fontFamily:"'Fredoka One',cursive",fontSize:17,color:"#1a1a2e",marginBottom:10}}>📈 Points Over Time</div>
+      <div style={{display:"flex",gap:8,marginBottom:14}}>
+        {[["both","Both"],["boy1","Joshua"],["boy2","Joseph"]].map(([v,label])=>(
+          <button key={v} onClick={()=>setSelected(v)}
+            style={{flex:1,padding:"7px 0",borderRadius:10,border:"none",cursor:"pointer",
+              fontFamily:"'Fredoka One',cursive",fontSize:13,
+              background:selected===v?(v==="boy1"?"#FF6B35":v==="boy2"?"#2EC4B6":"#1a1a2e"):"#f0f0f0",
+              color:selected===v?"#fff":"#666",transition:"all .18s"}}>{label}</button>
+        ))}
+      </div>
+      {dailyData.length===0
+        ? <div style={{textAlign:"center",padding:"40px 0",color:"#ccc",fontSize:14}}>No data yet — complete tasks to see progress!</div>
+        : <div style={{background:"#fff",borderRadius:16,padding:"16px 8px 8px",boxShadow:"0 2px 12px rgba(0,0,0,.06)"}}>
+            <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={dailyData} margin={{top:4,right:16,left:-10,bottom:0}}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0"/>
+                <XAxis dataKey="date" tick={{fontSize:11}}/>
+                <YAxis tick={{fontSize:11}}/>
+                <Tooltip contentStyle={{fontSize:12,borderRadius:10}}/>
+                <Legend wrapperStyle={{fontSize:12}}/>
+                {lines.map(([key,color])=>(
+                  <Line key={key} type="monotone" dataKey={key} stroke={color} strokeWidth={2.5} dot={{r:4,fill:color}} activeDot={{r:6}} connectNulls/>
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+      }
+
+      {tableRows.length>0 && (
+        <div style={{marginTop:20}}>
+          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:17,color:"#1a1a2e",marginBottom:10}}>📅 Daily Log</div>
+          <div style={{background:"#fff",borderRadius:16,overflow:"hidden",boxShadow:"0 2px 12px rgba(0,0,0,.06)"}}>
+            <div style={{display:"grid",gridTemplateColumns:"60px 1fr 1fr",background:"#f8f8f8",padding:"10px 14px",borderBottom:"1px solid #eee"}}>
+              <div style={{fontSize:10,fontWeight:800,color:"#aaa"}}>DATE</div>
+              <div style={{textAlign:"center",fontSize:10,fontWeight:800,color:"#FF6B35"}}>🐉 JOSHUA</div>
+              <div style={{textAlign:"center",fontSize:10,fontWeight:800,color:"#2EC4B6"}}>🦁 JOSEPH</div>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"60px 1fr 1fr",padding:"6px 14px",background:"#fafafa",borderBottom:"1px solid #f0f0f0"}}>
+              <div/>
+              {[0,1].map(i=>(
+                <div key={i} style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",textAlign:"center"}}>
+                  {["✅","⚠️","🎁","Bal"].map(h=><div key={h} style={{fontSize:9,color:"#bbb",fontWeight:700}}>{h}</div>)}
+                </div>
+              ))}
+            </div>
+            {tableRows.map(({date,j1,j2},i)=>(
+              <div key={date} style={{display:"grid",gridTemplateColumns:"60px 1fr 1fr",padding:"9px 14px",borderBottom:"1px solid #f5f5f5",background:i%2===0?"#fff":"#fafeff"}}>
+                <div style={{fontSize:11,color:"#666",fontWeight:700,alignSelf:"center"}}>{fmtDate(date)}</div>
+                {[j1,j2].map((log,bi)=>(
+                  <div key={bi} style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",textAlign:"center"}}>
+                    <div style={{fontSize:11,color:"#27ae60",fontWeight:700}}>+{log.earned||0}</div>
+                    <div style={{fontSize:11,color:"#e74c3c",fontWeight:700}}>{log.penalty?`-${log.penalty}`:"-"}</div>
+                    <div style={{fontSize:11,color:"#8e44ad",fontWeight:700}}>{log.redeemed?`-${log.redeemed}`:"-"}</div>
+                    <div style={{fontSize:11,color:"#1a1a2e",fontWeight:800}}>{log.balance}</div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Main App ──────────────────────────────────────────────────────────────
+function App() {
+  const [loading,setLoading]=useState(true);
+  const [boyState,setBoyState]=useState({boy1:{points:0,completedToday:{},penalisedToday:{},lastDate:""},boy2:{points:0,completedToday:{},penalisedToday:{},lastDate:""}});
+  const [txns,setTxns]=useState([]);
+  const [activeTab,setActiveTab]=useState("boy1");
+  const [showRewards,setShowRewards]=useState(false);
+  const [showPenalty,setShowPenalty]=useState(false);
+  const [toast,setToast]=useState(null);
+  const [confetti,setConfetti]=useState([]);
+  const [parentUnlocked,setParentUnlocked]=useState(false);
+  const [showPinModal,setShowPinModal]=useState(false);
+
+  // ── Load from Supabase ─────────────────────────────────────────────────
+  useEffect(()=>{
+    async function load(){
+      try{
+        const[{data:stateRows},{data:txnRows}]=await Promise.all([
+          db.from("boy_state").select("*"),
+          db.from("transactions").select("*").order("ts",{ascending:false}),
+        ]);
+        if(stateRows&&stateRows.length){
+          const bs={boy1:{points:0,completedToday:{},penalisedToday:{},lastDate:""},boy2:{points:0,completedToday:{},penalisedToday:{},lastDate:""}};
+          stateRows.forEach(r=>{
+            const today=getToday();
+            bs[r.boy_id]={
+              points:r.points||0,
+              completedToday: r.last_date===today ? (r.completed_today||{}) : {},
+              penalisedToday: r.last_date===today ? (r.penalised_today||{}) : {},
+              lastDate: r.last_date||"",
+            };
+          });
+          setBoyState(bs);
+        }
+        if(txnRows) setTxns(txnRows);
+      }catch(e){console.error(e);}
+      setLoading(false);
+    }
+    load();
+  },[]);
+
+  async function saveState(boyId, newState){
+    await db.from("boy_state").upsert({
+      boy_id:boyId,
+      points:newState.points,
+      completed_today:newState.completedToday,
+      penalised_today:newState.penalisedToday,
+      last_date:getToday(),
+    },{onConflict:"boy_id"});
+  }
+
+  async function saveTxn(txn){
+    const{data}=await db.from("transactions").insert(txn).select();
+    return data?.[0];
+  }
+
+  async function deleteTxn(id){
+    await db.from("transactions").delete().eq("id",id);
+  }
+
+  function launchConfetti(){
+    setConfetti(Array.from({length:22},(_,i)=>({id:i,x:Math.random()*100,delay:Math.random()*.5,emoji:["🎉","✨","💫","🏆"][i%4]})));
+    setTimeout(()=>setConfetti([]),2200);
+  }
+
+  async function completeTask(boyId,taskId){
+    const boy=boyState[boyId], task=TASKS.find(t=>t.id===taskId);
+    if(boy.completedToday[taskId]) return;
+    const newPts=boy.points+task.points;
+    const newState={...boy,points:newPts,completedToday:{...boy.completedToday,[taskId]:true}};
+    setBoyState(prev=>({...prev,[boyId]:newState}));
+    const txn={boy_id:boyId,ts:Date.now(),type:"earn",label:`${task.icon} ${task.label}`,delta:task.points,balance_after:newPts};
+    const saved=await saveTxn(txn);
+    if(saved) setTxns(prev=>[saved,...prev]);
+    await saveState(boyId,newState);
+    const bi=BOYS.find(b=>b.id===boyId);
+    setToast(`${task.icon} +${task.points} pts for ${bi.name}!`);
+    if(Math.floor(newPts/50)>Math.floor(boy.points/50)){launchConfetti();setToast(`🎉 ${bi.name} levelled up!`);}
+  }
+
+  async function applyPenalty(boyId,taskId){
+    const boy=boyState[boyId], task=TASKS.find(t=>t.id===taskId);
+    const newPts=Math.max(0,boy.points-task.penalty);
+    const newState={...boy,points:newPts,penalisedToday:{...boy.penalisedToday,[taskId]:true}};
+    setBoyState(prev=>({...prev,[boyId]:newState}));
+    const txn={boy_id:boyId,ts:Date.now(),type:"penalty",label:`❌ Missed: ${task.label}`,delta:-task.penalty,balance_after:newPts};
+    const saved=await saveTxn(txn);
+    if(saved) setTxns(prev=>[saved,...prev]);
+    await saveState(boyId,newState);
+    setToast(`⚠️ -${task.penalty} pts penalty`);
+  }
+
+  async function redeemReward(boyId,reward){
+    const boy=boyState[boyId];
+    if(boy.points<reward.cost){setToast("❌ Not enough points!");return;}
+    const newPts=boy.points-reward.cost;
+    const newState={...boy,points:newPts};
+    setBoyState(prev=>({...prev,[boyId]:newState}));
+    const txn={boy_id:boyId,ts:Date.now(),type:"redeem",label:`${reward.icon} ${reward.label}`,delta:-reward.cost,balance_after:newPts};
+    const saved=await saveTxn(txn);
+    if(saved) setTxns(prev=>[saved,...prev]);
+    await saveState(boyId,newState);
+    setToast(`${reward.icon} Enjoy ${reward.label}!`);
+    setShowRewards(false);
+  }
+
+  async function undoTxn(txn){
+    const boyId=txn.boy_id;
+    const boy=boyState[boyId];
+    const newPts=Math.max(0,boy.points-txn.delta);
+    let newCompleted={...boy.completedToday};
+    let newPenalised={...boy.penalisedToday};
+    if(txn.type==="earn"){
+      const task=TASKS.find(t=>txn.label.includes(t.label));
+      if(task&&new Date(txn.ts).toDateString()===getToday()) delete newCompleted[task.id];
+    }
+    if(txn.type==="penalty"){
+      const task=TASKS.find(t=>txn.label.includes(t.label));
+      if(task&&new Date(txn.ts).toDateString()===getToday()) delete newPenalised[task.id];
+    }
+    const newState={...boy,points:newPts,completedToday:newCompleted,penalisedToday:newPenalised};
+    setBoyState(prev=>({...prev,[boyId]:newState}));
+    setTxns(prev=>prev.filter(t=>t.id!==txn.id));
+    await deleteTxn(txn.id);
+    await saveState(boyId,newState);
+    setToast("↩️ Undone!");
+  }
+
+  const activeBoyId=(activeTab==="analytics"||activeTab==="history")?"boy1":activeTab;
+  const activeBoy=boyState[activeBoyId];
+  const activeBoyInfo=BOYS.find(b=>b.id===activeBoyId);
+  const isSpecialTab=activeTab==="analytics"||activeTab==="history";
+
+  if(loading) return <Spinner/>;
+
+  return (
+    <div style={{minHeight:"100vh",background:"linear-gradient(135deg,#f8f4ff 0%,#fef9f0 50%,#f0fbff 100%)",fontFamily:"'Nunito',sans-serif",paddingBottom:48}}>
+      {confetti.map(p=>(
+        <div key={p.id} style={{position:"fixed",top:"15%",left:`${p.x}%`,zIndex:9998,pointerEvents:"none",fontSize:26,animation:`confettiDrop 2s ${p.delay}s forwards`}}>{p.emoji}</div>
+      ))}
+      {toast&&<Toast msg={toast} onDone={()=>setToast(null)}/>}
+      {showPinModal&&<PinModal onSuccess={()=>{setParentUnlocked(true);setShowPinModal(false);setToast("🔓 Parent mode on");}} onCancel={()=>setShowPinModal(false)}/>}
+
+      {/* Header */}
+      <div style={{textAlign:"center",padding:"24px 16px 0",position:"relative"}}>
+        <div style={{fontFamily:"'Fredoka One',cursive",fontSize:30,color:"#1a1a2e",letterSpacing:1}}>🏆 Hero Board</div>
+        <div style={{color:"#aaa",fontSize:12,marginTop:2}}>Earn points · Win rewards</div>
+        <button className="tbtn" onClick={()=>parentUnlocked?(setParentUnlocked(false),setToast("🔒 Parent mode off")):setShowPinModal(true)}
+          style={{position:"absolute",top:24,right:16,background:parentUnlocked?"#e8fff5":"#f5f5f5",
+            border:parentUnlocked?"2px solid #27ae60":"2px solid #ddd",
+            borderRadius:12,padding:"6px 12px",fontFamily:"'Fredoka One',cursive",fontSize:12,
+            color:parentUnlocked?"#27ae60":"#aaa",cursor:"pointer"}}>
+          {parentUnlocked?"🔓 Lock":"🔐 Parent"}
+        </button>
+      </div>
+
+      {/* Nav */}
+      <div style={{display:"flex",gap:6,padding:"16px 16px 0",maxWidth:520,margin:"0 auto"}}>
+        {[{id:"boy1",label:"🐉 Joshua",color:"#FF6B35"},{id:"boy2",label:"🦁 Joseph",color:"#2EC4B6"},{id:"history",label:"📋 History",color:"#e67e22"},{id:"analytics",label:"📊 Progress",color:"#6c5ce7"}].map(t=>(
+          <button key={t.id} className="tbtn" onClick={()=>{setActiveTab(t.id);setShowRewards(false);setShowPenalty(false);}}
+            style={{flex:1,padding:"9px 2px",borderRadius:13,border:"none",
+              background:activeTab===t.id?t.color:"#fff",color:activeTab===t.id?"#fff":"#888",
+              fontFamily:"'Fredoka One',cursive",fontSize:11,
+              boxShadow:activeTab===t.id?`0 4px 14px ${t.color}44`:"0 1px 6px rgba(0,0,0,.07)"}}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* History */}
+      {activeTab==="history"&&(
+        <div style={{maxWidth:520,margin:"18px auto 0"}}>
+          <HistoryTab txns={txns} parentUnlocked={parentUnlocked} onUndo={undoTxn}/>
+        </div>
+      )}
+
+      {/* Analytics */}
+      {activeTab==="analytics"&&(
+        <div style={{maxWidth:520,margin:"18px auto 0"}}>
+          <AnalyticsTab boyState={boyState} txns={txns}/>
+        </div>
+      )}
+
+      {/* Player tabs */}
+      {!isSpecialTab&&(
+        <>
+          {/* Score card */}
+          <div style={{maxWidth:520,margin:"14px auto 0",padding:"0 16px"}}>
+            <div style={{borderRadius:22,padding:"18px 16px",background:activeBoyInfo.color,color:"#fff",boxShadow:`0 8px 28px ${activeBoyInfo.color}55`,textAlign:"center"}}>
+              <div style={{fontSize:32}}>{activeBoyInfo.emoji}</div>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:24,marginTop:4}}>{activeBoyInfo.name}</div>
+              <div style={{fontSize:11,opacity:.8}}>Age {activeBoyInfo.age}</div>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:46,marginTop:6,lineHeight:1}}>{activeBoy.points}</div>
+              <div style={{fontSize:13,opacity:.85,marginTop:2}}>points</div>
+              {(()=>{
+                const next=REWARDS.slice().sort((a,b)=>a.cost-b.cost).find(r=>r.cost>activeBoy.points);
+                if(!next) return <div style={{fontSize:12,opacity:.8,marginTop:10}}>🏆 All rewards unlocked!</div>;
+                const pct=Math.min(activeBoy.points/next.cost,1)*100;
+                return(
+                  <div style={{marginTop:12}}>
+                    <div style={{fontSize:11,opacity:.85,marginBottom:4}}>Next: {next.icon} {next.label} — {next.cost-activeBoy.points} pts away</div>
+                    <div style={{background:"rgba(255,255,255,.25)",borderRadius:8,height:8,overflow:"hidden"}}>
+                      <div style={{width:`${pct}%`,height:"100%",background:"#fff",borderRadius:8,transition:"width .5s"}}/>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* Tasks */}
+          <div style={{maxWidth:520,margin:"16px auto 0",padding:"0 16px"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:18,color:"#1a1a2e"}}>Today's Quests</div>
+              {parentUnlocked&&(
+                <button className="tbtn" onClick={()=>{setShowPenalty(p=>!p);setShowRewards(false);}}
+                  style={{background:showPenalty?"#ffe0e0":"#fff0f0",border:"none",borderRadius:12,padding:"6px 14px",fontFamily:"'Fredoka One',cursive",fontSize:13,color:"#c0392b",cursor:"pointer"}}>
+                  ⚠️ Penalties
+                </button>
+              )}
+            </div>
+            {!parentUnlocked&&(
+              <div style={{background:"#f5f5f5",border:"1.5px dashed #ddd",borderRadius:14,padding:"10px 16px",fontSize:12,color:"#aaa",marginBottom:12,textAlign:"center"}}>
+                🔐 Tap <b>Parent</b> (top right) to approve tasks
+              </div>
+            )}
+            <div style={{display:"flex",flexDirection:"column",gap:10}}>
+              {TASKS.map(task=>{
+                const done=activeBoy.completedToday[task.id];
+                const penalised=activeBoy.penalisedToday?.[task.id];
+                return(
+                  <div key={task.id} style={{display:"flex",gap:8,alignItems:"stretch"}}>
+                    <button className="taskrow" disabled={done||!parentUnlocked}
+                      onClick={()=>completeTask(activeBoyId,task.id)}
+                      style={{flex:1,display:"flex",alignItems:"center",gap:12,
+                        background:done?"#f0f0f0":"#fff",borderRadius:16,padding:"13px 14px",
+                        boxShadow:done?"none":"0 2px 12px rgba(0,0,0,.07)",
+                        border:done?"2px solid #e0e0e0":`2px solid ${activeBoyInfo.accent}`,
+                        opacity:(done||!parentUnlocked)?.55:1,
+                        cursor:(!parentUnlocked||done)?"not-allowed":"pointer"}}>
+                      <div style={{fontSize:24,minWidth:30}}>{task.icon}</div>
+                      <div style={{flex:1,textAlign:"left"}}>
+                        <div style={{fontWeight:800,fontSize:14,color:"#1a1a2e"}}>{task.label}</div>
+                        <div style={{fontSize:11,color:"#bbb"}}>{task.desc}</div>
+                      </div>
+                      <div style={{fontFamily:"'Fredoka One',cursive",fontSize:14,color:done?"#bbb":activeBoyInfo.color,background:done?"#e8e8e8":activeBoyInfo.accent,borderRadius:10,padding:"4px 10px",minWidth:44,textAlign:"center"}}>
+                        {done?"✓":`+${task.points}`}
+                      </div>
+                    </button>
+                    {showPenalty&&parentUnlocked&&(
+                      <button className="tbtn" disabled={penalised}
+                        onClick={()=>applyPenalty(activeBoyId,task.id)}
+                        style={{background:penalised?"#f5f5f5":"#fff0f0",border:penalised?"2px solid #e8e8e8":"2px solid #ffcccc",borderRadius:14,padding:"0 12px",minWidth:52,textAlign:"center",opacity:penalised?.5:1,cursor:penalised?"not-allowed":"pointer"}}>
+                        <div style={{fontFamily:"'Fredoka One',cursive",fontSize:14,color:penalised?"#ccc":"#e74c3c"}}>{penalised?"✓":`-${task.penalty}`}</div>
+                        <div style={{fontSize:9,color:"#e74c3c",opacity:penalised?.5:1}}>pts</div>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Reward Shop */}
+          <div style={{maxWidth:520,margin:"18px auto 0",padding:"0 16px"}}>
+            <button className="tbtn" onClick={()=>{setShowRewards(r=>!r);setShowPenalty(false);}}
+              style={{width:"100%",padding:"15px",borderRadius:18,border:"none",background:`linear-gradient(135deg,${activeBoyInfo.color},${activeBoyInfo.color}cc)`,color:"#fff",fontFamily:"'Fredoka One',cursive",fontSize:18,cursor:"pointer",boxShadow:`0 6px 24px ${activeBoyInfo.color}55`}}>
+              🎁 Reward Shop — {activeBoy.points} pts
+            </button>
+            {showRewards&&(
+              <div style={{marginTop:14}}>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+                  {REWARDS.map(r=>{
+                    const can=activeBoy.points>=r.cost, active=can&&parentUnlocked;
+                    return(
+                      <div key={r.id} className={active?"rcard":""}
+                        onClick={()=>active&&redeemReward(activeBoyId,r)}
+                        style={{background:can?"#fff":"#f5f5f5",borderRadius:16,padding:"14px 12px",textAlign:"center",border:can?`2px solid ${activeBoyInfo.color}44`:"2px solid #e8e8e8",boxShadow:can?"0 2px 12px rgba(0,0,0,.08)":"none",opacity:active?1:.5,cursor:active?"pointer":"not-allowed"}}>
+                        <div style={{fontSize:28}}>{r.icon}</div>
+                        <div style={{fontWeight:800,fontSize:13,color:"#1a1a2e",marginTop:4}}>{r.label}</div>
+                        <div style={{fontFamily:"'Fredoka One',cursive",fontSize:14,color:can?activeBoyInfo.color:"#bbb",marginTop:2}}>{r.cost} pts</div>
+                        <div style={{fontSize:10,color:"#ccc",marginTop:1}}>{r.note}</div>
+                        {!can&&<div style={{fontSize:10,color:"#ddd",marginTop:2}}>Need {r.cost-activeBoy.points} more</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+                {!parentUnlocked&&<div style={{marginTop:8,fontSize:11,color:"#bbb",textAlign:"center"}}>🔐 Log in as parent to redeem</div>}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      <div style={{textAlign:"center",marginTop:24,fontSize:10,color:"#ddd"}}>Data synced · Tasks reset daily · Points never expire</div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
