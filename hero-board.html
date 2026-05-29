@@ -33,13 +33,25 @@
 <div id="root"></div>
 <script type="text/babel">
 const { useState, useEffect, useCallback, useRef } = React;
-const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } = Recharts;
-const { createClient } = supabase;
+const _Recharts = window.Recharts || {};
+const LineChart = _Recharts.LineChart;
+const Line = _Recharts.Line;
+const XAxis = _Recharts.XAxis;
+const YAxis = _Recharts.YAxis;
+const CartesianGrid = _Recharts.CartesianGrid;
+const Tooltip = _Recharts.Tooltip;
+const Legend = _Recharts.Legend;
+const ResponsiveContainer = _Recharts.ResponsiveContainer;
+const RECHARTS_OK = !!LineChart;
 
 // ── Supabase ──────────────────────────────────────────────────────────────
 const SUPABASE_URL = "https://ngqibgqvusocbbsgnxxq.supabase.co";
 const SUPABASE_KEY = "sb_publishable_cJItsGoRAD0q3d8KetO4TQ_FWvKP7tM";
-const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+let db = null;
+try {
+  const _sc = window.supabase || supabase;
+  db = _sc.createClient(SUPABASE_URL, SUPABASE_KEY);
+} catch(e) { console.warn("Supabase init failed, using localStorage", e); }
 
 // ── Constants ─────────────────────────────────────────────────────────────
 const PARENT_PIN = "1234"; // ← change this
@@ -313,6 +325,7 @@ function AnalyticsTab({ boyState, txns }) {
       </div>
       {dailyData.length===0
         ? <div style={{textAlign:"center",padding:"40px 0",color:"#ccc",fontSize:14}}>No data yet — complete tasks to see progress!</div>
+        : !RECHARTS_OK ? <div style={{textAlign:"center",padding:"20px",color:"#aaa",fontSize:13,background:"#fff",borderRadius:16}}>Chart loading… refresh if this persists.</div>
         : <div style={{background:"#fff",borderRadius:16,padding:"16px 8px 8px",boxShadow:"0 2px 12px rgba(0,0,0,.06)"}}>
             <ResponsiveContainer width="100%" height={200}>
               <LineChart data={dailyData} margin={{top:4,right:16,left:-10,bottom:0}}>
@@ -382,10 +395,19 @@ function App() {
   // ── Load from Supabase ─────────────────────────────────────────────────
   useEffect(()=>{
     async function load(){
+      // Fallback: load from localStorage if Supabase not available
+      if(!db){
+        try{
+          const s=localStorage.getItem("hero-board-v4");
+          if(s){const saved=JSON.parse(s);if(saved.boy1)setBoyState(saved);}
+        }catch(e){}
+        setLoading(false);
+        return;
+      }
       try{
         const[{data:stateRows},{data:txnRows}]=await Promise.all([
           db.from("boy_state").select("*"),
-          db.from("transactions").select("*").order("ts",{ascending:false}),
+          db.from("transactions").select("*").order("ts",{ascending:false}).limit(500),
         ]);
         if(stateRows&&stateRows.length){
           const bs={boy1:{points:0,completedToday:{},penalisedToday:{},lastDate:""},boy2:{points:0,completedToday:{},penalisedToday:{},lastDate:""}};
@@ -408,6 +430,9 @@ function App() {
   },[]);
 
   async function saveState(boyId, newState){
+    // Always save to localStorage as backup
+    try{ localStorage.setItem("hero-board-v4", JSON.stringify({...boyState,[boyId]:newState})); }catch(e){}
+    if(!db) return;
     await db.from("boy_state").upsert({
       boy_id:boyId,
       points:newState.points,
@@ -418,12 +443,17 @@ function App() {
   }
 
   async function saveTxn(txn){
-    const{data}=await db.from("transactions").insert(txn).select();
-    return data?.[0];
+    if(!db) return {...txn, id: Date.now()};
+    try{
+      const{data,error}=await db.from("transactions").insert(txn).select();
+      if(error) throw error;
+      return data?.[0];
+    }catch(e){ console.warn("saveTxn failed",e); return {...txn, id: Date.now()}; }
   }
 
   async function deleteTxn(id){
-    await db.from("transactions").delete().eq("id",id);
+    if(!db) return;
+    try{ await db.from("transactions").delete().eq("id",id); }catch(e){ console.warn("deleteTxn failed",e); }
   }
 
   function launchConfetti(){
